@@ -52,7 +52,19 @@ dialog::backdrop{background:#1f1d3d99}
 .acts{display:grid;gap:8px;margin-top:14px}
 .swap{background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0;font-size:17px}
 #shot{display:block;width:100%;height:auto;border:1px solid var(--line);-webkit-touch-callout:default}
-#share{width:100%;margin-top:16px}
+#share{width:100%;margin-top:12px}
+#all{width:100%;margin-top:16px;border:2px solid var(--ink);border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.4}
+#all th,#all td{border:1px solid #b9b6cc;padding:7px 4px;text-align:center;word-break:keep-all;overflow-wrap:anywhere}
+#all thead th{background:#eceaf4}
+#all col:first-child{width:58px}
+#all tbody{border-top:2px solid var(--ink)}
+#all tbody th{color:var(--hot);font-size:17px;line-height:1.3}
+#all tbody th small{display:block;font-size:12px}
+#all .who{font-weight:700;font-size:15px}
+#all .who span{display:inline-block}
+#all .who.me{background:var(--sun)}
+#all .sub{text-align:left;padding:5px 8px;font-size:13px;color:var(--sub)}
+#all .sub span{display:inline-block;margin-right:10px}
 textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px;padding:12px;font:inherit}
 #toast{position:fixed;left:16px;right:16px;bottom:20px;margin:auto;max-width:480px;background:var(--ink);color:#fff;border-radius:12px;padding:14px 16px;text-align:center;z-index:9}
 [hidden]{display:none!important}
@@ -64,7 +76,7 @@ textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px
   <p id="hint">불러오는 중…</p>
   <select id="me" aria-label="내 이름 찾기"></select>
 </div></header>
-<main class="in"><button class="btn go" id="share" hidden></button><div id="weeks"></div><section id="logs"></section></main>
+<main class="in"><table id="all" hidden></table><button class="btn go" id="share" hidden></button><div id="weeks"></div><section id="logs"></section></main>
 <dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -142,6 +154,7 @@ function render() {
     return box;
   }));
 
+  renderAll();
   $('share').hidden = false;
   $('share').textContent = `${+month.slice(5)}월 전체 일정 이미지 공유`;
   $('share').onclick = sharePoster;
@@ -218,6 +231,24 @@ async function copy(text) {
 // 이름 뒤에 br/sr 를 붙인다. 공지이름의 형제님/자매님을 따른다.
 const titled = (role, v) => { const p = person(role, v); return p && p['공지이름'].includes('@') ? p['공지이름'].replace(/@(\S+) (형제|자매)님/g, (_, n, t) => n + (t === '형제' ? 'br' : 'sr')) : v || '미정'; };
 
+// 미리보기 표와 공유 이미지가 같은 글을 쓴다.
+const infoParts = w => { const v = D.verses.find(x => x['번호'] === w['암송번호']); return [`말씀  존귀한 그릇 ${w['진도']}`, `암송  ${v ? v['구절'] : ''}`]; };
+const groupParts = w => w['연합소그룹'] ? ['연합 ' + w['연합소그룹']] : [`둔촌 ${md(w['날짜'], -4)}(수) ${titled('둔촌', w['둔촌'])}`, `고덕 ${md(w['날짜'], -2)}(금) ${titled('고덕', w['고덕'])}`];
+
+function renderAll() {
+  const spans = a => a.map(t => el('span', { textContent: t }));
+  const sub = a => el('tr', {}, el('td', { className: 'sub', colSpan: 3 }, ...spans(a)));
+  $('all').hidden = false;
+  $('all').replaceChildren(el('colgroup', {}, el('col'), el('col'), el('col'), el('col')),
+    el('thead', {}, el('tr', {}, ...['날짜', '말씀', '찬송/보조', '간식·청소'].map(t => el('th', { textContent: t, scope: 'col' })))),
+    ...D.weeks.filter(w => w['날짜'].startsWith(month)).map(w => {
+      const day = el('th', { rowSpan: w['행사'] ? 2 : 3, scope: 'rowgroup' }, md(w['날짜']), el('small', { textContent: w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'] }));
+      const who = w['행사'] ? [el('td', { className: 'who', colSpan: 3, textContent: w['행사'] })]
+        : ['말씀', '찬송', '간식'].map(r => el('td', { className: 'who' + (mine(w[r]) ? ' me' : '') }, ...spans(titled(r, w[r]).split(/ |(?=\()/)).flatMap((s, i) => i ? [' ', s] : [s])));
+      return el('tbody', {}, el('tr', {}, day, ...who), ...(w['행사'] ? [] : [sub(infoParts(w))]), sub(['소그룹', ...groupParts(w)]));
+    }));
+}
+
 async function drawPoster() {
   const list = D.weeks.filter(w => w['날짜'].startsWith(month));
   const W = 1080, L = 170, CW = (W - L) / 3, HEAD = 262, ROW = 212, M = 24;
@@ -243,7 +274,7 @@ async function drawPoster() {
   text('날짜', L / 2, 233, 28, L, { a: 'center', w: 700 });
   ['말씀 봉사', '찬송/보조교사', '간식·청소'].forEach((t, i) => text(t, L + CW * (i + .5), 233, 28, CW - 16, { a: 'center', w: 700 }));
   list.forEach((w, n) => {
-    const y = HEAD + ROW * n, v = D.verses.find(x => x['번호'] === w['암송번호']);
+    const y = HEAD + ROW * n;
     line(0, y, W, y, 3);
     text(md(w['날짜']), L / 2, y + 82, 46, L - 16, { a: 'center', w: 700, c: '#d6336c' });
     text(w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'], L / 2, y + 130, 28, L - 16, { a: 'center', w: 600, c: '#d6336c' });
@@ -253,11 +284,11 @@ async function drawPoster() {
         text(titled(r, w[r]), L + CW * (i + .5), y + 42, 36, CW - 20, { a: 'center', w: 700, c: '#1c3fc4' });
         if (i) line(L + CW * i, y, L + CW * i, y + 84);
       });
-      text(`말씀  존귀한 그릇 ${w['진도']}     암송  ${v ? v['구절'] : ''}`, L + 18, y + 116, 28, W - L - 36);
+      text(infoParts(w).join('     '), L + 18, y + 116, 28, W - L - 36);
     }
     line(L, y + 84, W, y + 84);
     line(L, y + 148, W, y + 148);
-    text('소그룹  ' + (w['연합소그룹'] ? '연합 ' + w['연합소그룹'] : `둔촌 ${md(w['날짜'], -4)}(수) ${titled('둔촌', w['둔촌'])}     고덕 ${md(w['날짜'], -2)}(금) ${titled('고덕', w['고덕'])}`), L + 18, y + 180, 28, W - L - 36);
+    text('소그룹  ' + groupParts(w).join('     '), L + 18, y + 180, 28, W - L - 36);
   });
   line(L, 202, L, HEAD + ROW * list.length);
   g.lineWidth = 5; g.strokeStyle = '#1f1d3d'; g.strokeRect(0, 0, W, HEAD + ROW * list.length);
