@@ -51,6 +51,8 @@ dialog::backdrop{background:#1f1d3d99}
 .pick b{font-size:17px}.pick span{color:var(--sub);font-size:14px;text-align:right}
 .acts{display:grid;gap:8px;margin-top:14px}
 .swap{background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0;font-size:17px}
+#shot{display:block;width:100%;height:auto;border:1px solid var(--line);-webkit-touch-callout:default}
+#share{width:100%;margin-top:16px}
 textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px;padding:12px;font:inherit}
 #toast{position:fixed;left:16px;right:16px;bottom:20px;margin:auto;max-width:480px;background:var(--ink);color:#fff;border-radius:12px;padding:14px 16px;text-align:center;z-index:9}
 [hidden]{display:none!important}
@@ -62,7 +64,7 @@ textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px
   <p id="hint">불러오는 중…</p>
   <select id="me" aria-label="내 이름 찾기"></select>
 </div></header>
-<main class="in"><div id="weeks"></div><section id="logs"></section></main>
+<main class="in"><button class="btn go" id="share" hidden></button><div id="weeks"></div><section id="logs"></section></main>
 <dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -139,6 +141,10 @@ function render() {
     return box;
   }));
 
+  $('share').hidden = false;
+  $('share').textContent = `${+month.slice(5)}월 전체 일정 이미지 공유`;
+  $('share').onclick = sharePoster;
+
   $('logs').replaceChildren(el('h2', { textContent: '최근 변경' }));
   if (!D.log.length) $('logs').append(el('p', { className: 'info', textContent: '아직 바꾼 내용이 없어요.' }));
   D.log.forEach(r => {
@@ -206,6 +212,77 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); ok = true; }
   catch (e) { area.focus(); area.select(); try { ok = document.execCommand('copy'); } catch (x) {} }
   toast(ok ? '공지문을 복사했어요.' : '글을 길게 눌러 복사해 주세요.');
+}
+
+// 이름 뒤에 br/sr 를 붙인다. 공지이름의 형제님/자매님을 따른다.
+const titled = (role, v) => { const p = person(role, v); return p && p['공지이름'].includes('@') ? p['공지이름'].replace(/@(\S+) (형제|자매)님\s*/g, (_, n, t) => n + (t === '형제' ? 'br ' : 'sr ')).trim() : v || '미정'; };
+
+async function drawPoster() {
+  const list = D.weeks.filter(w => w['날짜'].startsWith(month));
+  const W = 1080, L = 170, CW = (W - L) / 3, HEAD = 262, ROW = 212, M = 24;
+  const c = el('canvas', { width: W + M * 2, height: HEAD + ROW * list.length + M * 2 }), g = c.getContext('2d');
+  const title = `${+month.slice(0, 4)}년 ${+month.slice(5)}월 유초등부 주일집회 편성조`;
+  try { await document.fonts.load('52px Jua', title); } catch (e) {}
+  const SANS = '"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+  const text = (t, x, y, size, max, o = {}) => {
+    const f = s => g.font = `${o.w || 400} ${s}px ${o.f || SANS}`;
+    f(size); while (g.measureText(t).width > max && size > 14) f(--size);
+    g.fillStyle = o.c || '#1f1d3d'; g.textAlign = o.a || 'left'; g.textBaseline = 'middle'; g.fillText(t, x, y);
+  };
+  const line = (x1, y1, x2, y2, w = 2) => { g.lineWidth = w; g.strokeStyle = '#1f1d3d'; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(M, M);
+  g.fillStyle = '#ffd23f'; g.fillRect(0, 0, W, 92);
+  text(title, W / 2, 48, 52, W - 40, { a: 'center', f: 'Jua,' + SANS });
+  line(0, 92, W, 92);
+  text('10:30 찬송·율동   |   11:00 간식   |   11:15 말씀·퀴즈·암송 (11:50 마침)', W / 2, 126, 28, W - 40, { a: 'center', w: 600 });
+  text('순서 변경이 필요하시면 봉사표 링크에서 바꾸시거나 단톡방에 올려 주세요.', W / 2, 170, 26, W - 40, { a: 'center', c: '#5d5b78' });
+  line(0, 202, W, 202);
+  g.fillStyle = '#eceaf4'; g.fillRect(0, 203, W, HEAD - 203);
+  text('날짜', L / 2, 233, 28, L, { a: 'center', w: 700 });
+  ['말씀 봉사', '찬송/보조교사', '간식·청소'].forEach((t, i) => text(t, L + CW * (i + .5), 233, 28, CW - 16, { a: 'center', w: 700 }));
+  list.forEach((w, n) => {
+    const y = HEAD + ROW * n, v = D.verses.find(x => x['번호'] === w['암송번호']);
+    line(0, y, W, y, 3);
+    text(md(w['날짜']), L / 2, y + 82, 46, L - 16, { a: 'center', w: 700, c: '#d6336c' });
+    text(w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'], L / 2, y + 130, 28, L - 16, { a: 'center', w: 600, c: '#d6336c' });
+    if (w['행사']) text(w['행사'], L + (W - L) / 2, y + 42, 38, W - L - 32, { a: 'center', w: 700 });
+    else {
+      ['말씀', '찬송', '간식'].forEach((r, i) => {
+        text(titled(r, w[r]), L + CW * (i + .5), y + 42, 36, CW - 20, { a: 'center', w: 700, c: '#1c3fc4' });
+        if (i) line(L + CW * i, y, L + CW * i, y + 84);
+      });
+      text(`말씀  존귀한 그릇 ${w['진도']}     암송  ${v ? v['구절'] : ''}`, L + 18, y + 116, 28, W - L - 36);
+    }
+    line(L, y + 84, W, y + 84);
+    line(L, y + 148, W, y + 148);
+    text('소그룹  ' + (w['연합소그룹'] ? '연합 ' + w['연합소그룹'] : `둔촌 ${md(w['날짜'], -4)}(수) ${titled('둔촌', w['둔촌'])}     고덕 ${md(w['날짜'], -2)}(금) ${titled('고덕', w['고덕'])}`), L + 18, y + 180, 28, W - L - 36);
+  });
+  line(L, 202, L, HEAD + ROW * list.length);
+  g.lineWidth = 5; g.strokeStyle = '#1f1d3d'; g.strokeRect(0, 0, W, HEAD + ROW * list.length);
+  return c;
+}
+
+async function sharePoster() {
+  const c = await drawPoster(), name = `${month} 봉사표.png`;
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const file = new File([blob], name, { type: 'image/png' });
+  const kakao = /KAKAOTALK/i.test(navigator.userAgent), phone = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  const acts = el('div', { className: 'acts' });
+  let hint = '이미지를 길게 눌러 저장하거나 공유해 주세요.';
+  if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+    hint = '아래 버튼을 누르고 카카오톡을 고르세요.';
+    acts.append(el('button', { className: 'btn go', textContent: '카카오톡으로 보내기', onclick: () => navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') toast('공유가 안 돼요. 이미지를 저장해서 보내 주세요.'); }) }));
+  } else if (kakao) {
+    hint = '이미지를 길게 눌러도 저장이 안 되면, 아래 버튼으로 인터넷 창을 열어 다시 눌러 주세요.';
+    acts.append(el('button', { className: 'btn go', textContent: '인터넷 창에서 열기', onclick: () => { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + location.pathname + '#' + key); } }));
+  } else if (!phone && window.ClipboardItem) {
+    hint = '이미지를 복사한 뒤 카카오톡 대화창에 붙여 넣으세요 (Ctrl+V).';
+    acts.append(el('button', { className: 'btn go', textContent: '이미지 복사', onclick: () => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => toast('이미지를 복사했어요.'), () => toast('복사가 안 돼요. 이미지를 저장해서 보내 주세요.')) }));
+  }
+  if (!kakao) acts.append(el('a', { className: 'btn', style: 'display:grid;place-items:center;color:inherit;text-decoration:none', href: URL.createObjectURL(blob), download: name, textContent: '이미지 저장' }));
+  acts.append(closeBtn());
+  show(el('h3', { textContent: `${+month.slice(5)}월 전체 일정` }), el('p', { textContent: hint }), acts, el('div', { className: 'acts' }, el('img', { id: 'shot', src: c.toDataURL('image/png'), alt: `${+month.slice(5)}월 봉사 일정표` })));
 }
 
 $('me').onchange = e => { me = e.target.value; try { localStorage.setItem('me', me); } catch (x) {} render(); };
