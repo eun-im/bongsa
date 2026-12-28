@@ -89,7 +89,8 @@ const server = async (fn, ...args) => {
   return r.ok;
 };
 const md = (d, off = 0) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + off); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate(); };
-const mine = v => me && v.split('·').includes(me);
+const split = v => v.split(/[·()]/).filter(Boolean); // 괄호 안에 적힌 분도 함께 봉사하는 것으로 본다
+const mine = v => me && split(v).includes(me);
 const person = (role, name) => D.roster.find(p => p['역할'] === role && p['이름'] === name);
 const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 4000); };
 const errText = e => String(e && e.message || e).replace(/^(\w*Error|Exception): */, '');
@@ -111,7 +112,7 @@ function render() {
   $('prev').onclick = () => { month = months[mi - 1]; render(); };
   $('next').onclick = () => { month = months[mi + 1]; render(); };
 
-  const names = [...new Set(D.roster.filter(p => p['규칙'] !== '쉼').flatMap(p => p['이름'].split('·')))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const names = [...new Set(D.roster.filter(p => p['규칙'] !== '쉼').flatMap(p => split(p['이름'])))].sort((a, b) => a.localeCompare(b, 'ko'));
   $('me').replaceChildren(new Option('내 이름 고르기', ''), ...names.map(n => new Option(n, n, false, n === me)));
   const mineDays = D.weeks.filter(w => w['날짜'] >= D.today && !w['행사'] && ['말씀', '찬송', '간식'].some(r => mine(w[r])));
   $('hint').textContent = !me ? '이름을 고르면 내 봉사 날짜가 표시돼요.'
@@ -215,7 +216,7 @@ async function copy(text) {
 }
 
 // 이름 뒤에 br/sr 를 붙인다. 공지이름의 형제님/자매님을 따른다.
-const titled = (role, v) => { const p = person(role, v); return p && p['공지이름'].includes('@') ? p['공지이름'].replace(/@(\S+) (형제|자매)님\s*/g, (_, n, t) => n + (t === '형제' ? 'br ' : 'sr ')).trim() : v || '미정'; };
+const titled = (role, v) => { const p = person(role, v); return p && p['공지이름'].includes('@') ? p['공지이름'].replace(/@(\S+) (형제|자매)님/g, (_, n, t) => n + (t === '형제' ? 'br' : 'sr')) : v || '미정'; };
 
 async function drawPoster() {
   const list = D.weeks.filter(w => w['날짜'].startsWith(month));
