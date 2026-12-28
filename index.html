@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유초등부 봉사표</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{--sun:#ffd23f;--ink:#1f1d3d;--sub:#5d5b78;--line:#e4e2ee;--hot:#d6336c;--soft:#fff6d6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+header{background:var(--sun);padding:20px 16px 18px}
+.in{max-width:620px;margin:auto}
+.month{display:flex;align-items:center;justify-content:space-between}
+h1{font:400 34px/1.1 Jua,sans-serif;margin:0;text-align:center}
+.nav{width:48px;height:48px;border:0;border-radius:50%;background:#fff;font-size:22px}
+.nav:disabled{opacity:.35}
+header p{margin:10px 0 12px;text-align:center}
+select,input{width:100%;height:48px;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:0 12px;font-size:16px}
+main{padding:8px 16px 40px}
+.week{padding:20px 0;border-bottom:2px solid var(--line)}
+.week.past{opacity:.5}
+.day{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.day b{font:400 28px/1 Jua,sans-serif}
+.tag{background:var(--ink);color:#fff;border-radius:99px;padding:2px 10px;font-size:14px}
+.now{background:var(--hot)}
+.slot{display:flex;align-items:center;width:100%;min-height:52px;margin-top:6px;padding:8px 14px;border:2px solid var(--line);border-radius:12px;background:#fff;text-align:left;gap:10px}
+.slot i{font-style:normal;color:var(--sub);flex:0 0 84px;font-size:15px}
+.slot b{flex:1;font-size:18px;overflow-wrap:anywhere}
+.slot u{text-decoration:none;color:var(--hot);font-size:15px;font-weight:600;flex:none}
+.slot.me{background:var(--soft);border-color:var(--sun)}
+.slot:disabled{cursor:default;color:inherit}
+.info{margin:12px 0 0;color:var(--sub);font-size:15px}
+.info b{color:var(--ink)}
+.btn{min-height:48px;border:2px solid var(--ink);background:#fff;border-radius:12px;padding:0 16px;font-weight:600}
+.btn.go{background:var(--ink);color:#fff}
+.copy{margin-top:12px;width:100%}
+h2{font:400 22px Jua,sans-serif;margin:28px 0 6px}
+.log{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.log span{flex:1}.log .btn{min-height:44px;padding:0 12px;flex:none}
+dialog{border:0;padding:0;width:100%;max-width:620px;margin:auto auto 0;border-radius:20px 20px 0 0;color:var(--ink);max-height:88vh}
+dialog::backdrop{background:#1f1d3d99}
+.sheet{padding:20px 16px 24px}
+.sheet h3{font:400 24px/1.25 Jua,sans-serif;margin:0 0 4px}
+.sheet p{margin:0 0 12px;color:var(--sub)}
+.pick{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 14px;margin-top:6px;border:2px solid var(--line);border-radius:12px;background:#fff;text-align:left}
+.pick b{font-size:17px}.pick span{color:var(--sub);font-size:14px;text-align:right}
+.acts{display:grid;gap:8px;margin-top:14px}
+.swap{background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0;font-size:17px}
+textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px;padding:12px;font:inherit}
+#toast{position:fixed;left:16px;right:16px;bottom:20px;margin:auto;max-width:480px;background:var(--ink);color:#fff;border-radius:12px;padding:14px 16px;text-align:center;z-index:9}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <div class="month"><button class="nav" id="prev" aria-label="이전 달">‹</button><h1 id="title">봉사표</h1><button class="nav" id="next" aria-label="다음 달">›</button></div>
+  <p id="hint">불러오는 중…</p>
+  <select id="me" aria-label="내 이름 찾기"></select>
+</div></header>
+<main class="in"><div id="weeks"></div><section id="logs"></section></main>
+<dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+// Apps Script 배포 후 받은 웹 앱 주소(…/exec)를 따옴표 안에 넣습니다.
+const API = '';
+const $ = id => document.getElementById(id);
+const LABEL = {말씀:'말씀', 찬송:'찬송/보조', 간식:'간식·청소', 둔촌:'둔촌 소그룹', 고덕:'고덕 소그룹'};
+const GROUP_EXTRA = ['미정', '휴일'];
+let key = location.hash.slice(1);
+try { if (key) localStorage.setItem('key', key); else key = localStorage.getItem('key') || ''; } catch (e) {}
+let D, month, me = '', busy = false, toastTimer;
+try { me = localStorage.getItem('me') || ''; } catch (e) {}
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const server = async (fn, ...args) => {
+  if (!API) throw new Error('구글 시트 주소가 아직 연결되지 않았어요.');
+  let r;
+  try { r = await (await fetch(API, { method: 'POST', body: JSON.stringify({ key, fn, args }) })).json(); }
+  catch (e) { throw new Error('인터넷 연결을 확인해 주세요.'); }
+  if (r.error) throw new Error(r.error);
+  return r.ok;
+};
+const md = (d, off = 0) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + off); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate(); };
+const mine = v => me && v.split('·').includes(me);
+const person = (role, name) => D.roster.find(p => p['역할'] === role && p['이름'] === name);
+const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 4000); };
+const errText = e => String(e && e.message || e).replace(/^(\w*Error|Exception): */, '');
+
+function notice(w) {
+  const v = D.verses.find(x => x['번호'] === w['암송번호']) || {};
+  const p = (r) => (person(r, w[r]) || {})['공지이름'] || w[r];
+  const [y, m, d] = w['날짜'].split('-').map(Number);
+  return `<${y}년 ${m}월 ${d}일 주일집회 안내>\n\n-말씀/찬송 봉사 ${p('말씀')} / ${p('찬송')}\n-간식청소봉사 ${p('간식')}\n\n-말씀: 존귀한 그릇 ${w['진도']}\n\n-암송말씀: ${v['구절'] || ''}\n${v['말씀'] || ''}`;
+}
+
+function render() {
+  const months = [...new Set(D.weeks.map(w => w['날짜'].slice(0, 7)))];
+  const nextWeek = D.weeks.find(w => w['날짜'] >= D.today);
+  if (!months.includes(month)) month = (nextWeek || D.weeks[D.weeks.length - 1])['날짜'].slice(0, 7);
+  const mi = months.indexOf(month);
+  $('title').textContent = `${+month.slice(0, 4)}년 ${+month.slice(5)}월`;
+  $('prev').disabled = mi === 0; $('next').disabled = mi === months.length - 1;
+  $('prev').onclick = () => { month = months[mi - 1]; render(); };
+  $('next').onclick = () => { month = months[mi + 1]; render(); };
+
+  const names = [...new Set(D.roster.filter(p => p['규칙'] !== '쉼').flatMap(p => p['이름'].split('·')))].sort((a, b) => a.localeCompare(b, 'ko'));
+  $('me').replaceChildren(new Option('내 이름 고르기', ''), ...names.map(n => new Option(n, n, false, n === me)));
+  const mineDays = D.weeks.filter(w => w['날짜'] >= D.today && !w['행사'] && ['말씀', '찬송', '간식'].some(r => mine(w[r])));
+  $('hint').textContent = !me ? '이름을 고르면 내 봉사 날짜가 표시돼요.'
+    : mineDays.length ? `${me} 님 봉사: ${mineDays.map(w => md(w['날짜'])).join(', ')}` : `${me} 님은 예정된 봉사가 없어요.`;
+
+  $('weeks').replaceChildren(...D.weeks.filter(w => w['날짜'].startsWith(month)).map(w => {
+    const past = w['날짜'] < D.today;
+    const box = el('article', { className: 'week' + (past ? ' past' : '') });
+    const day = el('div', { className: 'day' }, el('b', { textContent: `${md(w['날짜'])} 주일` }), el('span', { className: 'tag', textContent: w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'] }));
+    if (w === nextWeek) day.append(el('span', { className: 'tag now', textContent: '다음 집회' }));
+    box.append(day);
+    const slot = (role, sub) => {
+      const b = el('button', { className: 'slot' + (mine(w[role]) ? ' me' : ''), disabled: past, onclick: () => openPick(w, role) },
+        el('i', { textContent: sub || LABEL[role] }), el('b', { textContent: w[role] || '미정' }));
+      if (!past) b.append(el('u', { textContent: '바꾸기' }));
+      return b;
+    };
+    if (w['행사']) box.append(el('p', { className: 'swap', textContent: w['행사'] }));
+    else {
+      box.append(slot('말씀'), slot('찬송'), slot('간식'));
+      const v = D.verses.find(x => x['번호'] === w['암송번호']);
+      box.append(el('p', { className: 'info' }, '진도 ', el('b', { textContent: '존귀한 그릇 ' + w['진도'] }), el('br'), '암송 ', el('b', { textContent: v ? v['구절'] : '' })));
+    }
+    if (w['연합소그룹']) box.append(el('p', { className: 'info' }, '연합 소그룹 ', el('b', { textContent: w['연합소그룹'] })));
+    else box.append(slot('둔촌', `둔촌 ${md(w['날짜'], -4)} 수`), slot('고덕', `고덕 ${md(w['날짜'], -2)} 금`));
+    if (!w['행사']) box.append(el('button', { className: 'btn copy', textContent: '이 주 공지문 복사', onclick: () => copy(notice(w)) }));
+    return box;
+  }));
+
+  $('logs').replaceChildren(el('h2', { textContent: '최근 변경' }));
+  if (!D.log.length) $('logs').append(el('p', { className: 'info', textContent: '아직 바꾼 내용이 없어요.' }));
+  D.log.forEach(r => {
+    const t = `${r['시각']}  ${LABEL[r['역할']]} ${md(r['날짜'])} ${r['이전']} → ${r['이후']}` + (r['맞바꾼날짜'] ? ` (${md(r['맞바꾼날짜'])}와 맞바꿈)` : '') + (r['되돌림'] ? ' · 되돌림' : '');
+    const row = el('div', { className: 'log' }, el('span', { textContent: t }));
+    if (!r['되돌림'] && r['날짜'] >= D.today) row.append(el('button', { className: 'btn', textContent: '되돌리기', onclick: () => send('undo', [r['번호']], '되돌렸어요.') }));
+    $('logs').append(row);
+  });
+}
+
+const show = (...kids) => { $('sheet').replaceChildren(...kids); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
+const closeBtn = (t = '닫기') => el('button', { className: 'btn', textContent: t, onclick: () => $('dlg').close() });
+
+function openPick(w, role) {
+  const list = D.roster.filter(p => p['역할'] === role && p['규칙'] !== '쉼').map(p => p['이름']);
+  const group = role === '둔촌' || role === '고덕';
+  if (group) list.push(...GROUP_EXTRA);
+  const kids = [el('h3', { textContent: `${md(w['날짜'])} ${LABEL[role]}` }), el('p', { textContent: `지금은 ${w[role] || '미정'}. 누구로 바꿀까요?` })];
+  list.filter(n => n !== w[role]).forEach(n => {
+    const others = GROUP_EXTRA.includes(n) ? [] : D.weeks.filter(x => x !== w && x['날짜'] >= D.today && !x['행사'] && !(group && x['연합소그룹']) && x[role] === n);
+    const near = others.sort((a, b) => Math.abs(new Date(a['날짜']) - new Date(w['날짜'])) - Math.abs(new Date(b['날짜']) - new Date(w['날짜'])))[0];
+    kids.push(el('button', { className: 'pick', onclick: () => confirmPick(w, role, n, near) }, el('b', { textContent: n }), el('span', { textContent: near ? `${md(near['날짜'])} 담당` : '' })));
+  });
+  if (group) {
+    const input = el('input', { id: 'free', maxLength: 30, placeholder: '직접 입력 (예: 집회소)' });
+    kids.push(el('div', { className: 'acts' }, input, el('button', { className: 'btn', textContent: '입력한 내용으로', onclick: () => input.value.trim() && confirmPick(w, role, input.value.trim()) })));
+  }
+  kids.push(el('div', { className: 'acts' }, closeBtn()));
+  show(...kids);
+}
+
+function confirmPick(w, role, to, near) {
+  const req = { date: w['날짜'], role, from: w[role], to };
+  const acts = el('div', { className: 'acts' });
+  const kids = [el('h3', { textContent: near ? '서로 날짜를 바꿀까요?' : '이렇게 바꿀까요?' })];
+  if (near) {
+    kids.push(el('div', { className: 'swap' }, `${md(w['날짜'])}  ${w[role]} → ${to}`, el('br'), `${md(near['날짜'])}  ${to} → ${w[role]}`));
+    acts.append(el('button', { className: 'btn go', textContent: '서로 바꾸기', onclick: () => send('change', [{ ...req, date2: near['날짜'] }], '서로 바꿨어요.') }),
+      el('button', { className: 'btn', textContent: `${md(w['날짜'])}만 ${to}(으)로`, onclick: () => send('change', [req], '바꿨어요.') }));
+  } else {
+    kids.push(el('div', { className: 'swap', textContent: `${md(w['날짜'])}  ${w[role] || '미정'} → ${to}` }));
+    acts.append(el('button', { className: 'btn go', textContent: '바꾸기', onclick: () => send('change', [req], '바꿨어요.') }));
+  }
+  acts.append(el('button', { className: 'btn', textContent: '뒤로', onclick: () => openPick(w, role) }));
+  if (role !== '둔촌' && role !== '고덕') kids.push(el('p', { textContent: '상대방과 먼저 이야기한 뒤 눌러 주세요.' }));
+  show(...kids, acts);
+}
+
+async function send(fn, args, done) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll('dialog button').forEach(b => b.disabled = true);
+  toast('저장하는 중…');
+  try { D = await server(fn, ...args); toast(done); }
+  catch (e) { toast(errText(e)); try { D = await server('getData'); } catch (x) {} }
+  busy = false;
+  if ($('dlg').open) $('dlg').close();
+  render();
+}
+
+async function copy(text) {
+  const area = el('textarea', { value: text, readOnly: true });
+  show(el('h3', { textContent: '이 주 공지문' }), el('p', { textContent: '단톡방에 붙여 넣고, @이름은 카톡에서 다시 태그해 주세요.' }), area, el('div', { className: 'acts' }, closeBtn()));
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (e) { area.focus(); area.select(); try { ok = document.execCommand('copy'); } catch (x) {} }
+  toast(ok ? '공지문을 복사했어요.' : '글을 길게 눌러 복사해 주세요.');
+}
+
+$('me').onchange = e => { me = e.target.value; try { localStorage.setItem('me', me); } catch (x) {} render(); };
+$('dlg').onclick = e => { if (e.target === $('dlg') && !busy) $('dlg').close(); };
+server('getData').then(d => { D = d; render(); }).catch(e => { $('hint').textContent = errText(e); });
+}
+</script>
+</body>
+</html>
