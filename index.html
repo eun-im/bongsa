@@ -67,6 +67,33 @@ dialog::backdrop{background:#1f1d3d99}
 #all .sub span{display:inline-block;margin-right:10px}
 textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px;padding:12px;font:inherit}
 #toast{position:fixed;left:16px;right:16px;bottom:20px;margin:auto;max-width:480px;background:var(--ink);color:#fff;border-radius:12px;padding:14px 16px;text-align:center;z-index:9}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr);position:sticky;top:0;z-index:5;background:#fff;border-bottom:2px solid var(--line)}
+#tabs button{min-height:52px;border:0;background:none;color:var(--sub);font-weight:600;border-bottom:4px solid transparent}
+#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--hot)}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:16px 0 8px}
+.seg button{min-height:46px;border:2px solid var(--line);border-radius:12px;background:#fff;font-weight:600;padding:0 2px}
+.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.order{width:100%;border-collapse:collapse;table-layout:fixed}
+.order th{text-align:left;font-size:14px;color:var(--sub);padding:8px 4px;border-bottom:2px solid var(--ink)}
+.order td{padding:12px 4px;border-bottom:1px solid var(--line);word-break:keep-all;overflow-wrap:anywhere}
+.order th:nth-child(1){width:46%}
+.order small{display:block;color:var(--sub);font-size:13px}
+.order .me td{background:var(--soft)}
+.order .rest td{color:var(--sub)}
+.warn{background:#ffe9f0;border-radius:12px;padding:12px 14px;margin:12px 0}
+.warn p{margin:0 0 4px}.warn .btn{margin-top:8px;width:100%}
+.edit{border-bottom:1px solid var(--line);padding:10px 0}
+.edit div{display:flex;gap:6px;align-items:center}
+.edit div b{flex:1;overflow-wrap:anywhere}
+.edit .btn{min-width:46px;min-height:46px;padding:0 10px}
+.edit select{margin-top:6px}
+.form{display:grid;gap:12px;margin:12px 0}
+.form label,.form .field{display:grid;gap:4px;font-weight:600;font-size:15px}
+.form .two{display:grid;grid-template-columns:1fr 110px;gap:6px}
+.form .info{margin:0}
+.ev{display:flex;gap:10px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.ev div{flex:1}.ev b{display:block;font-size:17px;overflow-wrap:anywhere}.ev small{color:var(--sub);font-size:14px}
+.ev .btn{flex:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -76,7 +103,12 @@ textarea{width:100%;height:220px;border:2px solid var(--line);border-radius:12px
   <p id="hint">불러오는 중…</p>
   <select id="me" aria-label="내 이름 찾기"></select>
 </div></header>
-<main class="in"><table id="all" hidden></table><button class="btn go" id="share" hidden></button><div id="weeks"></div><section id="logs"></section></main>
+<nav id="tabs" class="in" role="tablist" hidden></nav>
+<main class="in">
+  <div id="t-month"><table id="all" hidden></table><button class="btn go" id="share" hidden></button><div id="weeks"></div><section id="logs"></section></div>
+  <div id="t-order" hidden></div>
+  <div id="t-event" hidden></div>
+</main>
 <dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -86,8 +118,11 @@ const API = 'https://script.google.com/macros/s/AKfycbzO_T9538jC2i7iX41wV4zrjvFj
 const $ = id => document.getElementById(id);
 const LABEL = {말씀:'말씀', 찬송:'찬송/보조', 간식:'간식·청소', 둔촌:'둔촌 소그룹', 고덕:'고덕 소그룹'};
 const GROUP_EXTRA = ['미정', '휴일'];
-let key = location.hash.slice(1);
-try { if (key) localStorage.setItem('key', key); else key = localStorage.getItem('key') || ''; } catch (e) {}
+// 관리자 링크로 한 번 연 기기는 그 열쇠를 따로 기억한다. 주소창에서는 지워서 실수로 공유되지 않게 한다.
+const linkKey = location.hash.slice(1);
+let key = linkKey, adminKey = '';
+try { if (key) localStorage.setItem('key', key); else key = localStorage.getItem('key') || ''; adminKey = localStorage.getItem('adminKey') || ''; } catch (e) {}
+let tab = 'month', role = '말씀', draft = null;
 let D, month, me = '', busy = false, toastTimer;
 try { me = localStorage.getItem('me') || ''; } catch (e) {}
 
@@ -100,6 +135,30 @@ const server = async (fn, ...args) => {
   if (r.error) throw new Error(r.error);
   return r.ok;
 };
+// 첫 화면을 불러올 때만 쓴다. 기억해 둔 관리자 열쇠가 더는 맞지 않으면 링크의 열쇠로 연다.
+async function start() {
+  const plain = key;
+  if (adminKey && adminKey !== plain) {
+    key = adminKey;
+    try { D = await server('getData'); } catch (e) { key = plain; if (!plain) throw e; }
+  }
+  if (!D) D = await server('getData');
+  if (D.admin) {
+    try { localStorage.setItem('adminKey', key); localStorage.setItem('key', D.shareKey); } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+  }
+}
+const DOW = '일월화수목금토';
+const dow = d => DOW[new Date(d + 'T00:00:00Z').getUTCDay()];
+const dayText = d => `${md(d)}(${dow(d)})`;
+const longDay = d => (d.slice(0, 4) !== D.today.slice(0, 4) ? d.slice(2, 4) + '년 ' : '') + md(d);
+const plus = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const eventsOf = w => (D.events || []).filter(e => e['주'] === w['날짜']);
+const groupEvent = (w, g) => eventsOf(w).find(e => e['구분'] === g && e['적용'] && e['방식'] !== '안내');
+const groupDay = (w, g) => { const e = groupEvent(w, g); return e ? e['날짜'] : plus(w['날짜'], g === '둔촌' ? -4 : -2); };
+const noteText = w => eventsOf(w).filter(e => e['방식'] === '안내').map(e => `${dayText(e['날짜'])} ${KIND[e['구분']]} ${e['내용']}`);
+const KIND = {전체:'전체 집회', 둔촌:'둔촌 소그룹', 고덕:'고덕 소그룹', 연합:'연합 소그룹'};
+const MODE = {전체:['미루기', '안내'], 둔촌:['미루기', '대신', '안내'], 고덕:['대신', '안내'], 연합:['미루기', '대신', '안내']};
 const md = (d, off = 0) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + off); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate(); };
 const split = v => v.split(/[·()]/).filter(Boolean); // 괄호 안에 적힌 분도 함께 봉사하는 것으로 본다
 const mine = v => me && split(v).includes(me);
@@ -115,6 +174,25 @@ function notice(w) {
 }
 
 function render() {
+  $('tabs').hidden = !D.events; // 시트 쪽 코드가 예전 것이면 월별 일정만 보인다
+  if (!D.events) tab = 'month';
+  $('tabs').replaceChildren(...[['month', '월별 일정'], ['order', '봉사 순서'], ['event', '집회 일정']].map(([id, t]) => {
+    const b = el('button', { textContent: t, onclick: () => { if (busy) return; if (draft && !confirm('고치던 순서를 저장하지 않고 나갈까요?')) return; draft = null; tab = id; render(); scrollTo(0, 0); } });
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', tab === id);
+    return b;
+  }));
+  ['month', 'order', 'event'].forEach(t => $('t-' + t).hidden = t !== tab);
+  renderMonth();
+  if (tab !== 'month') {
+    $('title').textContent = tab === 'order' ? '봉사 순서' : '집회 일정';
+    $('hint').textContent = tab === 'order' ? '마지막 봉사일과 다음 봉사일이에요.' : '전체 집회와 소그룹의 특별한 일정이에요.';
+  }
+  $('prev').style.visibility = $('next').style.visibility = tab === 'month' ? '' : 'hidden';
+  $('me').hidden = tab === 'event';
+  if (D.events) { renderOrder(); renderEvents(); }
+}
+
+function renderMonth() {
   const months = [...new Set(D.weeks.map(w => w['날짜'].slice(0, 7)))];
   const nextWeek = D.weeks.find(w => w['날짜'] >= D.today);
   if (!months.includes(month)) month = (nextWeek || D.weeks[D.weeks.length - 1])['날짜'].slice(0, 7);
@@ -148,8 +226,13 @@ function render() {
       const v = D.verses.find(x => x['번호'] === w['암송번호']);
       box.append(el('p', { className: 'info' }, '진도 ', el('b', { textContent: '존귀한 그릇 ' + w['진도'] }), el('br'), '암송 ', el('b', { textContent: v ? v['구절'] : '' })));
     }
+    const group = g => {
+      const e = groupEvent(w, g), t = `${g} ${md(groupDay(w, g))} ${dow(groupDay(w, g))}`;
+      return e ? el('p', { className: 'info' }, t + ' ', el('b', { textContent: e['내용'] })) : slot(g, t);
+    };
     if (w['연합소그룹']) box.append(el('p', { className: 'info' }, '연합 소그룹 ', el('b', { textContent: w['연합소그룹'] })));
-    else box.append(slot('둔촌', `둔촌 ${md(w['날짜'], -4)} 수`), slot('고덕', `고덕 ${md(w['날짜'], -2)} 금`));
+    else box.append(group('둔촌'), group('고덕'));
+    noteText(w).forEach(t => box.append(el('p', { className: 'info' }, '안내 ', el('b', { textContent: t }))));
     if (!w['행사']) box.append(el('button', { className: 'btn copy', textContent: '이 주 공지문 복사', onclick: () => copy(notice(w)) }));
     return box;
   }));
@@ -167,6 +250,189 @@ function render() {
     if (!r['되돌림'] && r['날짜'] >= D.today) row.append(el('button', { className: 'btn', textContent: '되돌리기', onclick: () => send('undo', [r['번호']], '되돌렸어요.') }));
     $('logs').append(row);
   });
+  if (D.admin) $('logs').append(el('button', { className: 'btn copy', textContent: '학부모용 링크 복사', onclick: () => copyLink() }));
+}
+
+function copyLink() {
+  const url = location.origin + location.pathname + '#' + D.shareKey;
+  navigator.clipboard.writeText(url).then(() => toast('학부모용 링크를 복사했어요.'), () => show(el('h3', { textContent: '학부모용 링크' }), el('textarea', { value: url, readOnly: true }), el('div', { className: 'acts' }, closeBtn())));
+}
+
+// ───────────── 봉사 순서 ─────────────
+const open = (w, r) => ['말씀', '찬송', '간식'].includes(r) ? !w['행사'] : !w['연합소그룹'];
+const serveDay = (w, r) => r === '둔촌' || r === '고덕' ? groupDay(w, r) : w['날짜'];
+const resting = p => p['규칙'] === '쉼' || p['규칙'] === '순번 제외';
+// before 를 주면 그 날보다 앞선 봉사만 마지막 봉사로 본다.
+function served(r, name, before) {
+  const days = list => list.filter(w => open(w, r) && w[r] === name).map(w => serveDay(w, r));
+  const fixed = days(D.weeks), past = fixed.filter(d => before ? d < before : d <= D.today);
+  const next = fixed.find(d => d > D.today), guess = days(D.forecast)[0];
+  return { last: past[past.length - 1] || D.last[r + name] || '', next: next || guess || '', sure: !!next };
+}
+function problems() {
+  const out = [];
+  D.weeks.filter(w => w['날짜'] >= D.today).forEach(w => {
+    ['말씀', '찬송', '간식', '둔촌', '고덕'].forEach(r => {
+      if (!open(w, r) || groupEvent(w, r) || !w[r]) return;
+      const p = person(r, w[r]), group = r === '둔촌' || r === '고덕';
+      if (p ? p['규칙'] === '쉼' : !group) out.push({ t: `${md(w['날짜'])} ${LABEL[r]}: ${w[r]} (${p ? '쉬는 중' : '명단에 없음'})` });
+    });
+    if (w['행사']) return;
+    const p = person('말씀', w['말씀']), rule = p ? p['규칙'] : '', lead = w['말씀'].split('(')[0], both = split(w['간식']).includes(lead);
+    if (rule === '간식 피함' && both) out.push({ t: `${md(w['날짜'])} ${lead}: 말씀과 간식이 같은 날이에요`, fix: true });
+    const near = D.weeks.find(x => x !== w && !x['행사'] && x['날짜'] >= D.today && x['날짜'].slice(0, 7) === w['날짜'].slice(0, 7) && split(x['간식']).includes(lead));
+    if (rule === '간식 같은날' && !both && near) out.push({ t: `${lead}: 말씀 ${md(w['날짜'])}, 간식 ${md(near['날짜'])}로 날짜가 달라요`, fix: true });
+    if (rule === '간식 같은날' && !both && !near) out.push({ t: `${md(w['날짜'])} ${lead}: 말씀만 있고 같은 날 간식이 없어요. 월별 일정에서 간식을 바꿔 주세요` });
+    if (!rule && both) out.push({ t: `${md(w['날짜'])} ${lead}: 말씀과 간식이 같은 날이에요. 나누려면 말씀 순서의 규칙을 ‘간식과 다른 날’로 고치세요` });
+  });
+  return out;
+}
+const RULES = { '': '규칙 없음', '간식 피함': '간식과 다른 날', '간식 같은날': '간식과 같은 날', '쉼': '쉬는 중', '순번 제외': '순번에서 빼기 (직접 고를 때만)' };
+
+function renderOrder() {
+  const box = $('t-order'), people = D.roster.filter(p => p['역할'] === role), kids = [];
+  const seg = el('div', { className: 'seg' }, ...Object.keys(LABEL).map(r => {
+    const b = el('button', { textContent: r, onclick: () => { if (draft && !confirm('고치던 순서를 저장하지 않고 나갈까요?')) return; draft = null; role = r; renderOrder(); } });
+    b.setAttribute('aria-pressed', r === role); return b;
+  }));
+  if (draft) { box.replaceChildren(seg, ...editOrder(people)); return; }
+  if (D.admin) {
+    const bad = problems();
+    if (bad.length) {
+      const w = el('div', { className: 'warn' }, el('p', {}, el('b', { textContent: '확인이 필요한 배정' })), ...bad.map(b => el('p', { textContent: b.t })));
+      if (bad.some(b => b.fix)) w.append(el('button', { className: 'btn', textContent: '규칙에 맞게 간식 주 맞바꾸기', onclick: () => ask('간식 주를 맞바꿀까요?', '규칙에 어긋난 주의 간식 봉사를 같은 달의 다른 주와 바꿔요.', '맞바꾸기', () => send('fixSnack', [], '맞바꿨어요.')) }));
+      kids.push(w);
+    }
+  }
+  const rows = people.map((p, i) => ({ p, i, ...served(role, p['이름']) }))
+    .sort((a, b) => resting(a.p) - resting(b.p) || (a.next || '9').localeCompare(b.next || '9') || a.i - b.i);
+  kids.push(el('table', { className: 'order' }, el('thead', {}, el('tr', {}, ...['이름', '마지막 봉사', '다음 봉사'].map(t => el('th', { textContent: t, scope: 'col' })))),
+    el('tbody', {}, ...rows.map(({ p, last, next, sure }) => {
+      const name = el('td', {}, el('b', { textContent: p['이름'] }));
+      if (p['규칙']) name.append(el('small', { textContent: RULES[p['규칙']] || p['규칙'] }));
+      const when = el('td', {}, el('b', { textContent: next ? longDay(next) : '-' }));
+      if (next) when.append(el('small', { textContent: sure ? '확정' : '예상' }));
+      return el('tr', { className: (mine(p['이름']) ? 'me' : '') + (resting(p) ? ' rest' : '') }, name, el('td', { textContent: last ? longDay(last) : '-' }), when);
+    }))));
+  kids.push(el('p', { className: 'info', textContent: role === '고덕' ? '고덕 소그룹은 순서를 자동으로 정하지 않아요. 월별 일정에서 담당을 고르면 날짜가 표시돼요.' : '‘확정’은 이미 만든 달, ‘예상’은 아직 만들지 않은 달을 순서대로 셈한 날짜예요.' }));
+  if (D.admin) {
+    const acts = el('div', { className: 'acts' }, el('button', { className: 'btn go', textContent: `${role} 순서·규칙 고치기`, onclick: () => { draft = people.map(p => ({ ...p })); draft.before = people.map(p => p['이름']); renderOrder(); } }));
+    if (role !== '고덕') acts.append(el('button', { className: 'btn', textContent: '남은 일정 다시 짜기', onclick: askReplan }));
+    kids.push(acts);
+  }
+  box.replaceChildren(seg, ...kids);
+}
+
+function editOrder(people) {
+  const again = () => { const y = scrollY; renderOrder(); scrollTo(0, y); };
+  const move = (i, j) => { [draft[i], draft[j]] = [draft[j], draft[i]]; again(); };
+  const kids = [el('p', { className: 'info', textContent: '위에서 아래로 돌고, 끝나면 다시 처음으로 가요. 잠시 쉬는 분은 빼지 말고 ‘쉬는 중’으로 두세요.' })];
+  draft.forEach((p, i) => {
+    const up = el('button', { className: 'btn', textContent: '▲', disabled: i === 0, onclick: () => move(i, i - 1) }), down = el('button', { className: 'btn', textContent: '▼', disabled: i === draft.length - 1, onclick: () => move(i, i + 1) });
+    up.setAttribute('aria-label', p['이름'] + ' 위로'); down.setAttribute('aria-label', p['이름'] + ' 아래로');
+    const rules = Object.keys(RULES).filter(r => role === '말씀' || !r.startsWith('간식'));
+    if (!rules.includes(p['규칙'])) rules.push(p['규칙']);
+    const sel = el('select', { onchange: e => { p['규칙'] = e.target.value; } }, ...rules.map(r => new Option(RULES[r] || r, r, false, r === p['규칙'])));
+    sel.setAttribute('aria-label', p['이름'] + ' 규칙');
+    kids.push(el('div', { className: 'edit' }, el('div', {}, el('b', { textContent: `${i + 1}. ${p['이름']}` }), up, down, el('button', { className: 'btn', textContent: '빼기', onclick: () => { draft.splice(i, 1); again(); } })), sel));
+  });
+  // 새로 넣기
+  const pair = ['간식', '둔촌', '고덕'].includes(role), title = role !== '찬송';
+  const line = t => { const n = el('input', { maxLength: 12, placeholder: '이름' }), k = el('select', {}, new Option('형제님'), new Option('자매님')); n.setAttribute('aria-label', t); k.setAttribute('aria-label', t + ' 호칭'); return { n, k }; };
+  const one = line('이름'), two = line('함께하는 분');
+  if (pair) two.k.value = '자매님';
+  const field = (t, x) => el('div', { className: 'field' }, t, title ? el('div', { className: 'two' }, x.n, x.k) : x.n);
+  const form = el('div', { className: 'form' }, el('h2', { textContent: '새로 넣기' }), field('이름', one));
+  if (pair) form.append(field('함께하는 분', two));
+  form.append(el('button', { className: 'btn', textContent: '맨 아래에 넣기', onclick: () => {
+    const who = [one, two].slice(0, pair ? 2 : 1).map(x => ({ n: x.n.value.trim(), k: x.k.value })).filter(x => x.n);
+    if (!who.length) return toast('이름을 적어 주세요.');
+    if (who.some(x => /[·()@\s=+]/.test(x.n))) return toast('이름은 띄어쓰기나 기호 없이 적어 주세요.');
+    const name = who.map(x => x.n).join('·');
+    if (draft.some(p => p['이름'] === name)) return toast('이미 순서에 있어요.');
+    draft.push({ '역할': role, '이름': name, '공지이름': title ? who.map(x => `@${x.n} ${x.k}`).join(' ') : name, '규칙': '' }); again();
+  } }));
+  const before = draft.before, r = role;
+  kids.push(form, el('div', { className: 'acts' },
+    el('button', { className: 'btn go', textContent: '저장', onclick: async () => {
+      const rows = draft.map(p => ({ '이름': p['이름'], '공지이름': p['공지이름'], '규칙': p['규칙'] }));
+      if (await send('saveRoster', [{ role: r, before, rows }], '저장했어요.', () => { draft = null; }) && r !== '고덕') askReplan(true);
+    } }),
+    el('button', { className: 'btn', textContent: '취소', onclick: () => { draft = null; renderOrder(); } })));
+  return kids;
+}
+
+function ask(title, body, yes, go) {
+  show(el('h3', { textContent: title }), el('div', { className: 'swap', textContent: body }), el('div', { className: 'acts' }, el('button', { className: 'btn go', textContent: yes, onclick: go }), closeBtn('취소')));
+}
+
+function askReplan(saved) {
+  const weeks = D.weeks.filter(w => w['날짜'] >= D.today && open(w, role)), r = role;
+  const people = D.roster.filter(p => p['역할'] === r && !resting(p)).map(p => p['이름']);
+  if (!weeks.length || !people.length) return;
+  const from = el('select', {}, ...weeks.map(w => new Option(`${md(serveDay(w, r))}부터`, w['날짜'])));
+  const who = el('select', {}, ...people.map(n => new Option(n)));
+  // 가장 오래 쉰 분을 첫 차례로 권한다.
+  const pickOldest = () => { const seen = n => served(r, n, from.value).last || '9'; who.value = people.reduce((a, b) => seen(b) < seen(a) ? b : a); };
+  from.onchange = pickOldest; pickOldest();
+  show(el('h3', { textContent: saved === true ? '이미 만든 일정에도 적용할까요?' : `${r} 남은 일정 다시 짜기` }),
+    el('p', { textContent: `저장된 순서대로 ${r} 담당을 다시 배정해요. 그 뒤로 서로 바꾼 ${r} 담당은 지워져요.` + (r === '말씀' || r === '간식' ? ' 말씀·간식 규칙에 맞게 간식 주가 바뀔 수 있어요.' : '') }),
+    el('div', { className: 'form' }, el('label', {}, '언제부터', from), el('label', {}, '첫 차례 (가장 오래 쉰 분을 골라 두었어요)', who)),
+    el('div', { className: 'acts' }, el('button', { className: 'btn go', textContent: '다시 짜기', onclick: () => send('replan', [{ role: r, date: from.value, start: who.value }], '다시 짰어요.') }), closeBtn(saved === true ? '이미 만든 일정은 그대로' : '취소')));
+}
+
+// ───────────── 집회 일정 ─────────────
+const effect = (kind, mode) => mode === '안내' ? '담당은 그대로 두고 그 주에 안내만 보여요.'
+  : kind === '전체' ? '그 주 봉사를 쉬고 말씀·찬송·간식·진도·암송을 한 주씩 뒤로 미뤄요.'
+  : mode === '미루기' ? '그 주 소그룹을 이 일정으로 바꾸고 둔촌 순서를 한 주씩 뒤로 미뤄요.' : '그 주 소그룹만 이 일정으로 바꾸고 순서는 미루지 않아요.';
+
+function renderEvents() {
+  const box = $('t-event'), kids = [];
+  if (D.admin) kids.push(eventForm());
+  const list = D.events.slice().sort((a, b) => a['날짜'].localeCompare(b['날짜'])), soon = list.filter(e => e['날짜'] >= D.today), past = list.filter(e => e['날짜'] < D.today).reverse();
+  const row = e => {
+    const made = e['적용'] || D.weeks.some(w => w['날짜'] === e['주']);
+    const d = el('div', { className: 'ev' }, el('div', {}, el('b', { textContent: `${longDay(e['날짜'])}(${dow(e['날짜'])}) ${e['내용']}` }),
+      el('small', { textContent: `${KIND[e['구분']]} · ${{ 미루기: '한 주씩 미룸', 대신: '그 주만 바꿈', 안내: '안내만' }[e['방식']]}` + (made ? '' : ' · 그 달 봉사표가 만들어질 때 반영돼요') })));
+    if (D.admin && (e['주'] >= D.today || e['방식'] === '안내')) d.append(el('button', { className: 'btn', textContent: '지우기', onclick: () => ask(`${md(e['날짜'])} ${e['내용']}, 지울까요?`, e['방식'] === '미루기' && e['적용'] ? '미뤘던 순서를 한 주씩 다시 당겨요.' : e['방식'] === '대신' && e['적용'] ? '원래 담당으로 돌아가요.' : '일정만 지워요.', '지우기', () => send('removeEvent', [e.id], '지웠어요.')) }));
+    return d;
+  };
+  kids.push(el('h2', { textContent: '다가오는 일정' }), ...(soon.length ? soon.map(row) : [el('p', { className: 'info', textContent: '등록된 일정이 없어요.' })]));
+  if (past.length) kids.push(el('h2', { textContent: '지난 일정' }), ...past.map(row));
+  if (D.admin) kids.push(topicForm());
+  box.replaceChildren(...kids);
+}
+
+function eventForm() {
+  const kind = el('select', {}, ...Object.keys(KIND).map(k => new Option(KIND[k] + (k === '연합' ? ' (둔촌·고덕 함께)' : ''), k)));
+  const date = el('input', { type: 'date', min: D.today }), title = el('input', { maxLength: 40, placeholder: '예: 달란트 잔치' }), mode = el('select'), tip = el('p', { className: 'info' });
+  const NAME = { 미루기: '순서를 한 주씩 미루기', 대신: '그 주만 바꾸기', 안내: '안내만 하기' };
+  const fill = () => {
+    const weekday = kind.value === '전체' && date.value && dow(date.value) !== '일', keep = mode.value;
+    const modes = MODE[kind.value].filter(m => !(weekday && m === '미루기'));
+    mode.replaceChildren(...modes.map(m => new Option(NAME[m], m)));
+    if (modes.includes(keep)) mode.value = keep;
+    tip.textContent = effect(kind.value, mode.value) + (weekday ? ' 평일 집회가 소그룹을 대신하면 종류에서 그 소그룹을 고르세요.' : '');
+  };
+  kind.onchange = () => { mode.replaceChildren(); fill(); }; date.onchange = mode.onchange = fill; fill();
+  return el('div', { className: 'form' }, el('h2', { textContent: '일정 추가' }), el('label', {}, '종류', kind), el('label', {}, '날짜', date), el('label', {}, '내용', title), el('label', {}, '봉사 순서', mode), tip,
+    el('button', { className: 'btn go', textContent: '월별 일정에 추가', onclick: () => {
+      if (!date.value) return toast('날짜를 골라 주세요.');
+      if (!title.value.trim()) return toast('내용을 적어 주세요.');
+      ask(`${dayText(date.value)} ${title.value.trim()}`, effect(kind.value, mode.value), '추가', () => send('addEvent', [{ kind: kind.value, date: date.value, title: title.value.trim(), mode: mode.value }], '월별 일정에 추가했어요.'));
+    } }));
+}
+
+function topicForm() {
+  const now = D.weeks.filter(w => w['날짜'] >= D.today && !w['행사']).map(w => w['진도']), i = D.topics.indexOf(now[now.length - 1]);
+  const area = el('textarea', { value: [...now, ...(i >= 0 ? D.topics.slice(i + 1) : [])].join('\n') });
+  return el('div', { className: 'form' }, el('h2', { textContent: '존귀한 그릇 자료 순서' }), el('label', {}, '다음 주일 자료부터 한 줄에 하나씩', area),
+    el('p', { className: 'info', textContent: '적은 순서대로 매주 하나씩 들어가요. 목록이 끝나면 마지막 시즌 번호에 이어서 셉니다.' }),
+    el('button', { className: 'btn', textContent: '자료 순서 저장', onclick: () => {
+      const lines = area.value.split('\n').map(t => t.trim()).filter(Boolean);
+      if (!lines.length) return toast('자료를 한 줄 이상 적어 주세요.');
+      send('saveTopics', [lines], '자료 순서를 저장했어요.');
+    } }));
 }
 
 const show = (...kids) => { $('sheet').replaceChildren(...kids); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; };
@@ -207,16 +473,19 @@ function confirmPick(w, role, to, near) {
   show(...kids, acts);
 }
 
-async function send(fn, args, done) {
-  if (busy) return;
+async function send(fn, args, done, ok = () => {}) {
+  if (busy) return false;
+  let good = false;
   busy = true;
   document.querySelectorAll('dialog button').forEach(b => b.disabled = true);
   toast('저장하는 중…');
-  try { D = await server(fn, ...args); toast(done); }
+  try { D = await server(fn, ...args); ok(); good = true; toast(done); }
   catch (e) { toast(errText(e)); try { D = await server('getData'); } catch (x) {} }
   busy = false;
+  document.querySelectorAll('dialog button').forEach(b => b.disabled = false);
   if ($('dlg').open) $('dlg').close();
-  render();
+  if (good || !$('t-event').contains(document.activeElement)) render();
+  return good;
 }
 
 async function copy(text) {
@@ -233,7 +502,7 @@ const titled = (role, v) => { const p = person(role, v); return p && p['공지�
 
 // 미리보기 표와 공유 이미지가 같은 글을 쓴다.
 const infoParts = w => { const v = D.verses.find(x => x['번호'] === w['암송번호']); return [`말씀  존귀한 그릇 ${w['진도']}`, `암송  ${v ? v['구절'] : ''}`]; };
-const groupParts = w => w['연합소그룹'] ? ['연합 ' + w['연합소그룹']] : [`둔촌 ${md(w['날짜'], -4)}(수) ${titled('둔촌', w['둔촌'])}`, `고덕 ${md(w['날짜'], -2)}(금) ${titled('고덕', w['고덕'])}`];
+const groupParts = w => w['연합소그룹'] ? ['연합 ' + w['연합소그룹']] : ['둔촌', '고덕'].map(g => `${g} ${dayText(groupDay(w, g))} ${titled(g, w[g])}`);
 
 function renderAll() {
   const spans = a => a.map(t => el('span', { textContent: t }));
@@ -242,17 +511,19 @@ function renderAll() {
   $('all').replaceChildren(el('colgroup', {}, el('col'), el('col'), el('col'), el('col')),
     el('thead', {}, el('tr', {}, ...['날짜', '말씀', '찬송/보조', '간식·청소'].map(t => el('th', { textContent: t, scope: 'col' })))),
     ...D.weeks.filter(w => w['날짜'].startsWith(month)).map(w => {
-      const day = el('th', { rowSpan: w['행사'] ? 2 : 3, scope: 'rowgroup' }, md(w['날짜']), el('small', { textContent: w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'] }));
+      const day = el('th', { rowSpan: (w['행사'] ? 2 : 3) + (noteText(w).length ? 1 : 0), scope: 'rowgroup' }, md(w['날짜']), el('small', { textContent: w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'] }));
       const who = w['행사'] ? [el('td', { className: 'who', colSpan: 3, textContent: w['행사'] })]
         : ['말씀', '찬송', '간식'].map(r => el('td', { className: 'who' + (mine(w[r]) ? ' me' : '') }, ...spans(titled(r, w[r]).split(/ |(?=\()/)).flatMap((s, i) => i ? [' ', s] : [s])));
-      return el('tbody', {}, el('tr', {}, day, ...who), ...(w['행사'] ? [] : [sub(infoParts(w))]), sub(['소그룹', ...groupParts(w)]));
+      return el('tbody', {}, el('tr', {}, day, ...who), ...(w['행사'] ? [] : [sub(infoParts(w))]), sub(['소그룹', ...groupParts(w)]), ...(noteText(w).length ? [sub(['안내', ...noteText(w)])] : []));
     }));
 }
 
 async function drawPoster() {
   const list = D.weeks.filter(w => w['날짜'].startsWith(month));
-  const W = 1080, L = 170, CW = (W - L) / 3, HEAD = 262, ROW = 212, M = 24;
-  const c = el('canvas', { width: W + M * 2, height: HEAD + ROW * list.length + M * 2 }), g = c.getContext('2d');
+  const W = 1080, L = 170, CW = (W - L) / 3, HEAD = 262, ROW = 212, NOTE = 64, M = 24;
+  const tall = w => ROW + (noteText(w).length ? NOTE : 0), body = list.reduce((s, w) => s + tall(w), 0);
+  let y = HEAD;
+  const c = el('canvas', { width: W + M * 2, height: HEAD + body + M * 2 }), g = c.getContext('2d');
   const title = `${+month.slice(0, 4)}년 ${+month.slice(5)}월 유초등부 주일집회 편성조`;
   try { await document.fonts.load('52px Jua', title); } catch (e) {}
   const SANS = '"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
@@ -273,8 +544,7 @@ async function drawPoster() {
   g.fillStyle = '#eceaf4'; g.fillRect(0, 203, W, HEAD - 203);
   text('날짜', L / 2, 233, 28, L, { a: 'center', w: 700 });
   ['말씀 봉사', '찬송/보조교사', '간식·청소'].forEach((t, i) => text(t, L + CW * (i + .5), 233, 28, CW - 16, { a: 'center', w: 700 }));
-  list.forEach((w, n) => {
-    const y = HEAD + ROW * n;
+  list.forEach(w => {
     line(0, y, W, y, 3);
     text(md(w['날짜']), L / 2, y + 82, 46, L - 16, { a: 'center', w: 700, c: '#d6336c' });
     text(w['지역'] === '연합' ? '연합' : '줌 ' + w['지역'], L / 2, y + 130, 28, L - 16, { a: 'center', w: 600, c: '#d6336c' });
@@ -289,9 +559,11 @@ async function drawPoster() {
     line(L, y + 84, W, y + 84);
     line(L, y + 148, W, y + 148);
     text('소그룹  ' + groupParts(w).join('     '), L + 18, y + 180, 28, W - L - 36);
+    if (noteText(w).length) { line(L, y + ROW, W, y + ROW); text('안내  ' + noteText(w).join('     '), L + 18, y + ROW + 32, 28, W - L - 36); }
+    y += tall(w);
   });
-  line(L, 202, L, HEAD + ROW * list.length);
-  g.lineWidth = 5; g.strokeStyle = '#1f1d3d'; g.strokeRect(0, 0, W, HEAD + ROW * list.length);
+  line(L, 202, L, HEAD + body);
+  g.lineWidth = 5; g.strokeStyle = '#1f1d3d'; g.strokeRect(0, 0, W, HEAD + body);
   return c;
 }
 
@@ -307,7 +579,7 @@ async function sharePoster() {
     acts.append(el('button', { className: 'btn go', textContent: '카카오톡으로 보내기', onclick: () => navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') toast('공유가 안 돼요. 이미지를 저장해서 보내 주세요.'); }) }));
   } else if (kakao) {
     hint = '이미지를 길게 눌러도 저장이 안 되면, 아래 버튼으로 인터넷 창을 열어 다시 눌러 주세요.';
-    acts.append(el('button', { className: 'btn go', textContent: '인터넷 창에서 열기', onclick: () => { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + location.pathname + '#' + key); } }));
+    acts.append(el('button', { className: 'btn go', textContent: '인터넷 창에서 열기', onclick: () => { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + location.pathname + '#' + (D.shareKey || key)); } }));
   } else if (!phone && window.ClipboardItem) {
     hint = '이미지를 복사한 뒤 카카오톡 대화창에 붙여 넣으세요 (Ctrl+V).';
     acts.append(el('button', { className: 'btn go', textContent: '이미지 복사', onclick: () => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => toast('이미지를 복사했어요.'), () => toast('복사가 안 돼요. 이미지를 저장해서 보내 주세요.')) }));
@@ -319,7 +591,7 @@ async function sharePoster() {
 
 $('me').onchange = e => { me = e.target.value; try { localStorage.setItem('me', me); } catch (x) {} render(); };
 $('dlg').onclick = e => { if (e.target === $('dlg') && !busy) $('dlg').close(); };
-server('getData').then(d => { D = d; render(); }).catch(e => { $('hint').textContent = errText(e); });
+start().then(render).catch(e => { $('hint').textContent = errText(e); });
 }
 </script>
 </body>
